@@ -15,11 +15,11 @@ const icons = { success: '✓', error: '!', info: 'i' } as const
 <template>
   <!-- aria-live so screen readers announce notifications -->
   <div
-    class="pointer-events-none fixed inset-x-0 top-4 z-50 flex flex-col items-center gap-2 px-4 sm:items-end sm:pr-6"
+    class="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4 sm:items-end sm:pr-6"
     aria-live="polite"
   >
     <TransitionGroup
-      enter-from-class="opacity-0 -translate-y-2"
+      enter-from-class="opacity-0 translate-y-2"
       enter-active-class="transition duration-200"
       leave-active-class="transition duration-150"
       leave-to-class="opacity-0"
