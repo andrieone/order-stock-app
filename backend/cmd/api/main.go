@@ -16,6 +16,8 @@ import (
 	"order-stock-app/backend/internal/database"
 	apihttp "order-stock-app/backend/internal/http"
 	"order-stock-app/backend/internal/http/handler"
+	"order-stock-app/backend/internal/repository"
+	"order-stock-app/backend/internal/service"
 )
 
 func main() {
@@ -50,8 +52,13 @@ func run() error {
 	}
 	slog.Info("database migrated")
 
+	userRepo := repository.NewUserRepository(pool)
+
+	userSvc := service.NewUserService(userRepo)
+
 	router := apihttp.NewRouter(apihttp.Handlers{
 		Health: handler.NewHealthHandler(pool),
+		User:   handler.NewUserHandler(userSvc),
 	}, cfg.CORSAllowedOrigins)
 
 	srv := &http.Server{

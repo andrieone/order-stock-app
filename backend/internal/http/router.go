@@ -13,9 +13,12 @@ import (
 
 type Handlers struct {
 	Health *handler.HealthHandler
+	User   *handler.UserHandler
 }
 
 func NewRouter(h Handlers, corsOrigins []string) *gin.Engine {
+	handler.ConfigureValidation()
+
 	r := gin.New()
 	r.Use(middleware.Recovery(), middleware.RequestLogger(), middleware.CORS(corsOrigins))
 
@@ -25,6 +28,8 @@ func NewRouter(h Handlers, corsOrigins []string) *gin.Engine {
 
 	api := r.Group("/api/v1")
 	api.GET("/health", h.Health.Check)
+
+	api.GET("/users", h.User.List)
 
 	return r
 }
