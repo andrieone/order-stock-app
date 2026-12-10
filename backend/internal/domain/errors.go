@@ -1,5 +1,7 @@
 package domain
 
+import "fmt"
+
 // ErrorKind classifies business errors so the HTTP layer can map them to
 // status codes without knowing about individual error cases.
 type ErrorKind int
@@ -39,7 +41,35 @@ type FieldError struct {
 }
 
 var (
-	ErrUserNotFound     = &Error{Kind: KindNotFound, Code: "USER_NOT_FOUND", Message: "User not found"}
-	ErrProductNotFound  = &Error{Kind: KindNotFound, Code: "PRODUCT_NOT_FOUND", Message: "Product not found"}
-	ErrSKUAlreadyExists = &Error{Kind: KindConflict, Code: "SKU_ALREADY_EXISTS", Message: "A product with this SKU already exists"}
+	ErrUserNotFound          = &Error{Kind: KindNotFound, Code: "USER_NOT_FOUND", Message: "User not found"}
+	ErrProductNotFound       = &Error{Kind: KindNotFound, Code: "PRODUCT_NOT_FOUND", Message: "Product not found"}
+	ErrSKUAlreadyExists      = &Error{Kind: KindConflict, Code: "SKU_ALREADY_EXISTS", Message: "A product with this SKU already exists"}
+	ErrOrderNotFound         = &Error{Kind: KindNotFound, Code: "ORDER_NOT_FOUND", Message: "Order not found"}
+	ErrOrderAlreadyCancelled = &Error{Kind: KindConflict, Code: "ORDER_ALREADY_CANCELLED", Message: "Order has already been cancelled"}
+	ErrInsufficientStock     = &Error{Kind: KindConflict, Code: "INSUFFICIENT_STOCK", Message: "Insufficient stock"}
 )
+
+// StockShortage describes one order line that cannot be fulfilled.
+type StockShortage struct {
+	ProductID   int64  `json:"product_id"`
+	ProductName string `json:"product_name"`
+	Requested   int    `json:"requested"`
+	Available   int    `json:"available"`
+}
+
+func NewInsufficientStockError(shortages []StockShortage) *Error {
+	msg := "Insufficient stock for " + shortages[0].ProductName
+	if len(shortages) > 1 {
+		msg = fmt.Sprintf("Insufficient stock for %d products", len(shortages))
+	}
+	return &Error{Kind: KindConflict, Code: ErrInsufficientStock.Code, Message: msg, Details: shortages}
+}
+
+func NewProductsNotFoundError(ids []int64) *Error {
+	return &Error{
+		Kind:    KindNotFound,
+		Code:    ErrProductNotFound.Code,
+		Message: "One or more products were not found",
+		Details: map[string]any{"product_ids": ids},
+	}
+}

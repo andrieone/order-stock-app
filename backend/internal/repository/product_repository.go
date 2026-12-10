@@ -99,6 +99,47 @@ func (r *ProductRepository) AddStock(ctx context.Context, id int64, quantity int
 	return product, mapProductErr(err, "restock product")
 }
 
+// LockByIDs row-locks the given products until the surrounding transaction
+// ends. Rows are locked in ascending id order (the lock is applied after the
+// sort), so two transactions locking overlapping product sets always acquire
+// locks in the same order and cannot deadlock each other.
+// Must be called inside a transaction.
+func (r *ProductRepository) LockByIDs(ctx context.Context, ids []int64) ([]domain.Product, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT `+productColumns+`
+		FROM products
+		WHERE id = ANY($1)
+		ORDER BY id
+		FOR UPDATE`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("lock products: %w", err)
+	}
+	products, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.Product, error) {
+		return scanProduct(row)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("scan locked products: %w", err)
+	}
+	return products, nil
+}
+
+// DeductStock subtracts quantity only if enough stock is available. The
+// service already checked stock under a row lock; the `stock >= $2` guard is
+// defense in depth so this statement can never oversell on its own.
+func (r *ProductRepository) DeductStock(ctx context.Context, id int64, quantity int) (domain.Product, error) {
+	row := r.db.QueryRow(ctx, `
+		UPDATE products
+		SET stock = stock - $2, updated_at = now()
+		WHERE id = $1 AND stock >= $2
+		RETURNING `+productColumns,
+		id, quantity)
+	product, err := scanProduct(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Product{}, domain.ErrInsufficientStock
+	}
+	return product, mapProductErr(err, "deduct stock")
+}
+
 func mapProductErr(err error, op string) error {
 	switch {
 	case err == nil:

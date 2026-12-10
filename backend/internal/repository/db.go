@@ -20,9 +20,8 @@ type DBTX interface {
 
 // PostgreSQL error codes we react to.
 const (
-	pgUniqueViolation     = "23505"
-	pgNumericOutOfRange   = "22003"
-	pgForeignKeyViolation = "23503"
+	pgUniqueViolation   = "23505"
+	pgNumericOutOfRange = "22003"
 )
 
 func pgErrorCode(err error) string {

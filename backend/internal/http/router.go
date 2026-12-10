@@ -15,6 +15,7 @@ type Handlers struct {
 	Health  *handler.HealthHandler
 	User    *handler.UserHandler
 	Product *handler.ProductHandler
+	Order   *handler.OrderHandler
 }
 
 func NewRouter(h Handlers, corsOrigins []string) *gin.Engine {
@@ -38,6 +39,9 @@ func NewRouter(h Handlers, corsOrigins []string) *gin.Engine {
 	products.GET("/:id", h.Product.Get)
 	products.PATCH("/:id", h.Product.Update)
 	products.POST("/:id/restock", h.Product.Restock)
+
+	orders := api.Group("/orders")
+	orders.POST("", h.Order.Create)
 
 	return r
 }

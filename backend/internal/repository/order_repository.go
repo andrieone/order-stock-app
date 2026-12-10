@@ -1,0 +1,111 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+
+	"order-stock-app/backend/internal/domain"
+)
+
+type OrderRepository struct {
+	db DBTX
+}
+
+func NewOrderRepository(db DBTX) *OrderRepository { return &OrderRepository{db: db} }
+
+func (r *OrderRepository) WithTx(tx pgx.Tx) *OrderRepository { return &OrderRepository{db: tx} }
+
+const orderSelect = `
+	SELECT o.id, o.user_id, u.name, o.status, o.total_items, o.total_amount,
+	       o.created_at, o.cancelled_at
+	FROM orders o
+	JOIN users u ON u.id = o.user_id`
+
+func scanOrder(row pgx.Row) (domain.Order, error) {
+	var o domain.Order
+	err := row.Scan(&o.ID, &o.UserID, &o.UserName, &o.Status, &o.TotalItems, &o.TotalAmount,
+		&o.CreatedAt, &o.CancelledAt)
+	return o, err
+}
+
+type CreateOrderParams struct {
+	UserID      int64
+	TotalItems  int
+	TotalAmount int64
+	Items       []CreateOrderItemParams
+}
+
+type CreateOrderItemParams struct {
+	ProductID   int64
+	ProductName string
+	UnitPrice   int64
+	Quantity    int
+	Subtotal    int64
+}
+
+// Create inserts the order header and its items. Must run in the same
+// transaction as the stock deduction so both succeed or fail together.
+func (r *OrderRepository) Create(ctx context.Context, p CreateOrderParams) (int64, error) {
+	var orderID int64
+	err := r.db.QueryRow(ctx, `
+		INSERT INTO orders (user_id, status, total_items, total_amount)
+		VALUES ($1, $2, $3, $4)
+		RETURNING id`,
+		p.UserID, domain.OrderStatusCompleted, p.TotalItems, p.TotalAmount).Scan(&orderID)
+	if err != nil {
+		return 0, fmt.Errorf("insert order: %w", err)
+	}
+
+	for _, it := range p.Items {
+		_, err := r.db.Exec(ctx, `
+			INSERT INTO order_items (order_id, product_id, product_name, unit_price, quantity, subtotal)
+			VALUES ($1, $2, $3, $4, $5, $6)`,
+			orderID, it.ProductID, it.ProductName, it.UnitPrice, it.Quantity, it.Subtotal)
+		if err != nil {
+			return 0, fmt.Errorf("insert order item: %w", err)
+		}
+	}
+	return orderID, nil
+}
+
+// GetByID returns the order with its items.
+func (r *OrderRepository) GetByID(ctx context.Context, id int64) (domain.Order, error) {
+	order, err := scanOrder(r.db.QueryRow(ctx, orderSelect+` WHERE o.id = $1`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Order{}, domain.ErrOrderNotFound
+	}
+	if err != nil {
+		return domain.Order{}, fmt.Errorf("get order: %w", err)
+	}
+
+	order.Items, err = r.ListItems(ctx, id)
+	if err != nil {
+		return domain.Order{}, err
+	}
+	return order, nil
+}
+
+// ListItems returns an order's items sorted by product id (the same order
+// products are locked in, which keeps cancellation deadlock-free).
+func (r *OrderRepository) ListItems(ctx context.Context, orderID int64) ([]domain.OrderItem, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT id, product_id, product_name, unit_price, quantity, subtotal
+		FROM order_items
+		WHERE order_id = $1
+		ORDER BY product_id`, orderID)
+	if err != nil {
+		return nil, fmt.Errorf("list order items: %w", err)
+	}
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.OrderItem, error) {
+		var it domain.OrderItem
+		err := row.Scan(&it.ID, &it.ProductID, &it.ProductName, &it.UnitPrice, &it.Quantity, &it.Subtotal)
+		return it, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("scan order items: %w", err)
+	}
+	return items, nil
+}

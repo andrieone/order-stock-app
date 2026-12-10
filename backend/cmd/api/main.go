@@ -54,14 +54,17 @@ func run() error {
 
 	userRepo := repository.NewUserRepository(pool)
 	productRepo := repository.NewProductRepository(pool)
+	orderRepo := repository.NewOrderRepository(pool)
 
 	userSvc := service.NewUserService(userRepo)
 	productSvc := service.NewProductService(productRepo)
+	orderSvc := service.NewOrderService(pool, userRepo, productRepo, orderRepo)
 
 	router := apihttp.NewRouter(apihttp.Handlers{
 		Health:  handler.NewHealthHandler(pool),
 		User:    handler.NewUserHandler(userSvc),
 		Product: handler.NewProductHandler(productSvc),
+		Order:   handler.NewOrderHandler(orderSvc),
 	}, cfg.CORSAllowedOrigins)
 
 	srv := &http.Server{
