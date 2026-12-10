@@ -12,6 +12,11 @@ import (
 	"order-stock-app/backend/internal/repository"
 )
 
+const (
+	defaultOrderListLimit = 50
+	maxOrderListLimit     = 100
+)
+
 type OrderService struct {
 	pool     *pgxpool.Pool
 	users    *repository.UserRepository
@@ -36,6 +41,13 @@ type CreateOrderInput struct {
 type OrderLineInput struct {
 	ProductID int64
 	Quantity  int
+}
+
+type ListOrdersInput struct {
+	UserID *int64
+	Status *domain.OrderStatus
+	Limit  int
+	Offset int
 }
 
 // Create places an order and deducts stock in a single transaction:
@@ -185,6 +197,22 @@ func (s *OrderService) Cancel(ctx context.Context, id int64) (domain.OrderResult
 		return domain.OrderResult{}, err
 	}
 	return result, nil
+}
+
+func (s *OrderService) Get(ctx context.Context, id int64) (domain.Order, error) {
+	return s.orders.GetByID(ctx, id)
+}
+
+func (s *OrderService) List(ctx context.Context, in ListOrdersInput) ([]domain.Order, error) {
+	limit := in.Limit
+	if limit <= 0 {
+		limit = defaultOrderListLimit
+	}
+	limit = min(limit, maxOrderListLimit)
+
+	return s.orders.List(ctx, repository.ListOrdersParams{
+		UserID: in.UserID, Status: in.Status, Limit: limit, Offset: max(in.Offset, 0),
+	})
 }
 
 // normalizeLines validates order lines, merges duplicate products into one

@@ -41,7 +41,9 @@ func NewRouter(h Handlers, corsOrigins []string) *gin.Engine {
 	products.POST("/:id/restock", h.Product.Restock)
 
 	orders := api.Group("/orders")
+	orders.GET("", h.Order.List)
 	orders.POST("", h.Order.Create)
+	orders.GET("/:id", h.Order.Get)
 	orders.POST("/:id/cancel", h.Order.Cancel)
 
 	return r

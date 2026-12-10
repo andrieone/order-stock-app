@@ -13,6 +13,8 @@ import (
 type OrderService interface {
 	Create(ctx context.Context, in service.CreateOrderInput) (domain.OrderResult, error)
 	Cancel(ctx context.Context, id int64) (domain.OrderResult, error)
+	Get(ctx context.Context, id int64) (domain.Order, error)
+	List(ctx context.Context, in service.ListOrdersInput) ([]domain.Order, error)
 }
 
 type OrderHandler struct {
@@ -29,6 +31,47 @@ type createOrderRequest struct {
 type orderItemRequest struct {
 	ProductID int64 `json:"product_id" binding:"required,gt=0"`
 	Quantity  int   `json:"quantity" binding:"min=1,max=10000"`
+}
+
+type listOrdersQuery struct {
+	UserID *int64  `form:"user_id" binding:"omitempty,gt=0"`
+	Status *string `form:"status" binding:"omitempty,oneof=COMPLETED CANCELLED"`
+	Limit  int     `form:"limit" binding:"omitempty,min=1,max=100"`
+	Offset int     `form:"offset" binding:"omitempty,min=0"`
+}
+
+// List handles GET /orders?user_id=&status=&limit=&offset=.
+func (h *OrderHandler) List(c *gin.Context) {
+	var q listOrdersQuery
+	if !bindQuery(c, &q) {
+		return
+	}
+	in := service.ListOrdersInput{UserID: q.UserID, Limit: q.Limit, Offset: q.Offset}
+	if q.Status != nil {
+		status := domain.OrderStatus(*q.Status)
+		in.Status = &status
+	}
+
+	orders, err := h.orders.List(c.Request.Context(), in)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	response.OK(c, orders)
+}
+
+// Get handles GET /orders/:id.
+func (h *OrderHandler) Get(c *gin.Context) {
+	id, ok := parseID(c, "id")
+	if !ok {
+		return
+	}
+	order, err := h.orders.Get(c.Request.Context(), id)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	response.OK(c, order)
 }
 
 // Create handles POST /orders.

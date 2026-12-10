@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -108,6 +109,48 @@ func (r *OrderRepository) ListItems(ctx context.Context, orderID int64) ([]domai
 		return nil, fmt.Errorf("scan order items: %w", err)
 	}
 	return items, nil
+}
+
+type ListOrdersParams struct {
+	UserID *int64
+	Status *domain.OrderStatus
+	Limit  int
+	Offset int
+}
+
+// List returns order summaries (without items), newest first.
+func (r *OrderRepository) List(ctx context.Context, p ListOrdersParams) ([]domain.Order, error) {
+	var (
+		conds []string
+		args  []any
+	)
+	if p.UserID != nil {
+		args = append(args, *p.UserID)
+		conds = append(conds, fmt.Sprintf("o.user_id = $%d", len(args)))
+	}
+	if p.Status != nil {
+		args = append(args, *p.Status)
+		conds = append(conds, fmt.Sprintf("o.status = $%d", len(args)))
+	}
+
+	query := orderSelect
+	if len(conds) > 0 {
+		query += " WHERE " + strings.Join(conds, " AND ")
+	}
+	args = append(args, p.Limit, p.Offset)
+	query += fmt.Sprintf(" ORDER BY o.created_at DESC, o.id DESC LIMIT $%d OFFSET $%d", len(args)-1, len(args))
+
+	rows, err := r.db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list orders: %w", err)
+	}
+	orders, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.Order, error) {
+		return scanOrder(row)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("scan orders: %w", err)
+	}
+	return orders, nil
 }
 
 // MarkCancelled flips a COMPLETED order to CANCELLED and reports whether it

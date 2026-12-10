@@ -27,11 +27,13 @@ func ConfigureValidation() {
 	binding.EnableDecoderDisallowUnknownFields = true
 	if v, ok := binding.Validator.Engine().(*validator.Validate); ok {
 		v.RegisterTagNameFunc(func(f reflect.StructField) string {
-			name := strings.SplitN(f.Tag.Get("json"), ",", 2)[0]
-			if name == "-" {
-				return ""
+			for _, tag := range []string{"json", "form"} {
+				name := strings.SplitN(f.Tag.Get(tag), ",", 2)[0]
+				if name != "" && name != "-" {
+					return name
+				}
 			}
-			return name
+			return f.Name
 		})
 	}
 }
@@ -63,11 +65,29 @@ func statusForKind(k domain.ErrorKind) int {
 
 // bindJSON decodes and validates the body; on failure it writes a 400 and returns false.
 func bindJSON(c *gin.Context, dst any) bool {
-	err := c.ShouldBindJSON(dst)
-	if err == nil {
-		return true
+	if err := c.ShouldBindJSON(dst); err != nil {
+		writeBindError(c, err)
+		return false
 	}
+	return true
+}
 
+// bindQuery decodes and validates query parameters; on failure it writes a 400.
+func bindQuery(c *gin.Context, dst any) bool {
+	if err := c.ShouldBindQuery(dst); err != nil {
+		var verrs validator.ValidationErrors
+		if errors.As(err, &verrs) {
+			writeBindError(c, err)
+		} else {
+			// e.g. ?user_id=abc (numeric parse error; don't leak strconv internals)
+			writeError(c, domain.NewValidationError("Invalid query parameters: numeric values expected", nil))
+		}
+		return false
+	}
+	return true
+}
+
+func writeBindError(c *gin.Context, err error) {
 	var (
 		verrs     validator.ValidationErrors
 		typeErr   *json.UnmarshalTypeError
@@ -92,7 +112,6 @@ func bindJSON(c *gin.Context, dst any) bool {
 		// e.g. `json: unknown field "qty"`
 		writeError(c, domain.NewValidationError("Invalid request body: "+strings.TrimPrefix(err.Error(), "json: "), nil))
 	}
-	return false
 }
 
 func jsonTypeName(k reflect.Kind) string {
@@ -126,16 +145,19 @@ func validationMessage(fe validator.FieldError) string {
 	switch fe.Tag() {
 	case "required":
 		return "is required"
-	case "min":
-		if fe.Kind() == reflect.Slice || fe.Kind() == reflect.String {
-			return fmt.Sprintf("must have at least %s item(s)/character(s)", fe.Param())
+	case "min", "max":
+		bound := "at least"
+		if fe.Tag() == "max" {
+			bound = "at most"
 		}
-		return "must be at least " + fe.Param()
-	case "max":
-		if fe.Kind() == reflect.Slice || fe.Kind() == reflect.String {
-			return fmt.Sprintf("must have at most %s item(s)/character(s)", fe.Param())
+		switch fe.Kind() {
+		case reflect.Slice:
+			return fmt.Sprintf("must contain %s %s item(s)", bound, fe.Param())
+		case reflect.String:
+			return fmt.Sprintf("must be %s %s characters long", bound, fe.Param())
+		default:
+			return fmt.Sprintf("must be %s %s", bound, fe.Param())
 		}
-		return "must be at most " + fe.Param()
 	case "gt":
 		return "must be greater than " + fe.Param()
 	case "oneof":
