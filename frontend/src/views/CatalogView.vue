@@ -1,15 +1,31 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import BaseSpinner from '@/components/BaseSpinner.vue'
 import CartPanel from '@/components/CartPanel.vue'
+import ProductFormModal from '@/components/ProductFormModal.vue'
 import ProductTable from '@/components/ProductTable.vue'
 import { useCartStore } from '@/stores/cart'
 import { useProductsStore } from '@/stores/products'
 import { useUsersStore } from '@/stores/users'
+import type { Product } from '@/types/api'
 
 const products = useProductsStore()
 const users = useUsersStore()
 const cart = useCartStore()
+
+// Product form: closed, creating (product = null) or editing a product.
+const formOpen = ref(false)
+const editing = ref<Product | null>(null)
+
+function openCreate() {
+  editing.value = null
+  formOpen.value = true
+}
+
+function openEdit(product: Product) {
+  editing.value = product
+  formOpen.value = true
+}
 
 onMounted(() => {
   // Always refetch on entering the page so stock is current; the store keeps
@@ -27,14 +43,17 @@ onMounted(() => {
           <h1 class="font-semibold text-slate-900">Catalog</h1>
           <p class="text-xs text-slate-500">Live stock and prices</p>
         </div>
-        <button
-          class="btn btn-secondary btn-sm"
-          :disabled="products.loading"
-          @click="products.fetchProducts()"
-        >
-          <BaseSpinner v-if="products.loading" />
-          Refresh
-        </button>
+        <div class="flex gap-2">
+          <button
+            class="btn btn-secondary btn-sm"
+            :disabled="products.loading"
+            @click="products.fetchProducts()"
+          >
+            <BaseSpinner v-if="products.loading" />
+            Refresh
+          </button>
+          <button class="btn btn-primary btn-sm" @click="openCreate">+ New product</button>
+        </div>
       </div>
 
       <!-- loading (first load only) -->
@@ -50,13 +69,22 @@ onMounted(() => {
       </div>
 
       <!-- empty -->
-      <p v-else-if="products.products.length === 0" class="p-8 text-center text-sm text-slate-500">
+      <div v-else-if="products.products.length === 0" class="p-8 text-center text-sm text-slate-500">
         No products yet.
-      </p>
+        <button class="font-medium text-indigo-600 hover:underline" @click="openCreate">Add the first one</button>
+      </div>
 
-      <ProductTable v-else :products="products.products" :locked="cart.submitting" />
+      <ProductTable v-else :products="products.products" :locked="cart.submitting">
+        <template #actions="{ product }">
+          <button class="btn btn-secondary btn-sm" :aria-label="`Edit or restock ${product.name}`" @click="openEdit(product)">
+            Edit
+          </button>
+        </template>
+      </ProductTable>
     </section>
 
     <CartPanel class="lg:sticky lg:top-6 lg:self-start" />
+
+    <ProductFormModal :open="formOpen" :product="editing" @close="formOpen = false" />
   </div>
 </template>
