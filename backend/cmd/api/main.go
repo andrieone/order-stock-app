@@ -53,12 +53,15 @@ func run() error {
 	slog.Info("database migrated")
 
 	userRepo := repository.NewUserRepository(pool)
+	productRepo := repository.NewProductRepository(pool)
 
 	userSvc := service.NewUserService(userRepo)
+	productSvc := service.NewProductService(productRepo)
 
 	router := apihttp.NewRouter(apihttp.Handlers{
-		Health: handler.NewHealthHandler(pool),
-		User:   handler.NewUserHandler(userSvc),
+		Health:  handler.NewHealthHandler(pool),
+		User:    handler.NewUserHandler(userSvc),
+		Product: handler.NewProductHandler(productSvc),
 	}, cfg.CORSAllowedOrigins)
 
 	srv := &http.Server{
