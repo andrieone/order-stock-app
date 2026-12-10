@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { ApiError, ordersApi } from '@/api'
 import type { Order, Product, StockShortage } from '@/types/api'
+import { useOrdersStore } from './orders'
 import { useProductsStore } from './products'
 
 export const MAX_LINE_QUANTITY = 10000 // mirrors the backend's per-line limit
@@ -106,6 +107,7 @@ export const useCartStore = defineStore('cart', () => {
         items: lines.value.map((l) => ({ product_id: l.productId, quantity: l.quantity })),
       })
       products.applyUpdates(result.products)
+      useOrdersStore().prepend(result.order)
       clear()
       void products.fetchProducts({ silent: true }) // pick up changes made by others
       return result.order
