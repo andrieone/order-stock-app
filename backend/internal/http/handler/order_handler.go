@@ -12,6 +12,7 @@ import (
 
 type OrderService interface {
 	Create(ctx context.Context, in service.CreateOrderInput) (domain.OrderResult, error)
+	Cancel(ctx context.Context, id int64) (domain.OrderResult, error)
 }
 
 type OrderHandler struct {
@@ -47,4 +48,18 @@ func (h *OrderHandler) Create(c *gin.Context) {
 		return
 	}
 	response.Created(c, result)
+}
+
+// Cancel handles POST /orders/:id/cancel.
+func (h *OrderHandler) Cancel(c *gin.Context) {
+	id, ok := parseID(c, "id")
+	if !ok {
+		return
+	}
+	result, err := h.orders.Cancel(c.Request.Context(), id)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	response.OK(c, result)
 }

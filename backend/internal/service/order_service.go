@@ -135,6 +135,58 @@ func (s *OrderService) Create(ctx context.Context, in CreateOrderInput) (domain.
 	return result, nil
 }
 
+// Cancel cancels a COMPLETED order and returns its stock, in one transaction.
+// The status flip is a conditional UPDATE (see OrderRepository.MarkCancelled),
+// which makes cancellation idempotent: only the first request restores stock;
+// any later or concurrent request gets ORDER_ALREADY_CANCELLED.
+func (s *OrderService) Cancel(ctx context.Context, id int64) (domain.OrderResult, error) {
+	var result domain.OrderResult
+	err := database.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
+		products, orders := s.products.WithTx(tx), s.orders.WithTx(tx)
+
+		cancelled, err := orders.MarkCancelled(ctx, id)
+		if err != nil {
+			return err
+		}
+		if !cancelled {
+			exists, err := orders.Exists(ctx, id)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				return domain.ErrOrderNotFound
+			}
+			return domain.ErrOrderAlreadyCancelled
+		}
+
+		// Items come back sorted by product id, matching the lock order used
+		// when creating orders.
+		items, err := orders.ListItems(ctx, id)
+		if err != nil {
+			return err
+		}
+		updated := make([]domain.Product, 0, len(items))
+		for _, it := range items {
+			p, err := products.AddStock(ctx, it.ProductID, it.Quantity)
+			if err != nil {
+				return err
+			}
+			updated = append(updated, p)
+		}
+
+		order, err := orders.GetByID(ctx, id)
+		if err != nil {
+			return err
+		}
+		result = domain.OrderResult{Order: order, Products: updated}
+		return nil
+	})
+	if err != nil {
+		return domain.OrderResult{}, err
+	}
+	return result, nil
+}
+
 // normalizeLines validates order lines, merges duplicate products into one
 // line and sorts by product id (the lock order).
 func normalizeLines(items []OrderLineInput) ([]OrderLineInput, error) {

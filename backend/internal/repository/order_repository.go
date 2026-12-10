@@ -109,3 +109,29 @@ func (r *OrderRepository) ListItems(ctx context.Context, orderID int64) ([]domai
 	}
 	return items, nil
 }
+
+// MarkCancelled flips a COMPLETED order to CANCELLED and reports whether it
+// did. The status condition makes this the idempotency guard: when two
+// cancellations race, the second one blocks on the row lock, then re-checks
+// the WHERE clause against the committed row, matches nothing and returns
+// false, so stock can only ever be restored once.
+func (r *OrderRepository) MarkCancelled(ctx context.Context, id int64) (bool, error) {
+	tag, err := r.db.Exec(ctx, `
+		UPDATE orders
+		SET status = $2, cancelled_at = now()
+		WHERE id = $1 AND status = $3`,
+		id, domain.OrderStatusCancelled, domain.OrderStatusCompleted)
+	if err != nil {
+		return false, fmt.Errorf("cancel order: %w", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+func (r *OrderRepository) Exists(ctx context.Context, id int64) (bool, error) {
+	var exists bool
+	err := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM orders WHERE id = $1)`, id).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("check order exists: %w", err)
+	}
+	return exists, nil
+}

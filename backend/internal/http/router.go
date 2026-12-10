@@ -42,6 +42,7 @@ func NewRouter(h Handlers, corsOrigins []string) *gin.Engine {
 
 	orders := api.Group("/orders")
 	orders.POST("", h.Order.Create)
+	orders.POST("/:id/cancel", h.Order.Cancel)
 
 	return r
 }
