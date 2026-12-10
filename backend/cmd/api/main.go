@@ -45,6 +45,11 @@ func run() error {
 	}
 	defer pool.Close()
 
+	if err := database.Migrate(cfg.DatabaseURL); err != nil {
+		return err
+	}
+	slog.Info("database migrated")
+
 	router := apihttp.NewRouter(apihttp.Handlers{
 		Health: handler.NewHealthHandler(pool),
 	}, cfg.CORSAllowedOrigins)
